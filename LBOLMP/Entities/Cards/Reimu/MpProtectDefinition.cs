@@ -45,7 +45,7 @@ namespace LBOLMP.Entities.Cards.Reimu
             config.RelativeEffects = new List<string> { nameof(MpPartner) };
             config.UpgradedRelativeEffects = new List<string> { nameof(MpPartner) };
 
-            config.Illustrator = "";
+            config.Illustrator = "S・ビショップ";
 
             return config;
         }

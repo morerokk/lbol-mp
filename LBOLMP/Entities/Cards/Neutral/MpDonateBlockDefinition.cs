@@ -44,7 +44,7 @@ namespace LBOLMP.Entities.Cards.Neutral
             config.Value1 = 1;
             config.UpgradedValue1 = 2;
 
-            config.Illustrator = "Tuck坦";
+            config.Illustrator = "鉄柵路";
 
             // Set to TargetType.SingleEnemy just so we can borrow the selector logic.
             // PartyTargetPatches points it at a partner instead of enemies.

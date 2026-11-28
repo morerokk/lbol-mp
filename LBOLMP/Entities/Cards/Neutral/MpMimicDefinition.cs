@@ -38,7 +38,7 @@ namespace LBOLMP.Entities.Cards.Neutral
             config.RelativeEffects = new List<string> { nameof(MpPartner) };
             config.UpgradedRelativeEffects = new List<string> { nameof(MpPartner) };
 
-            config.Illustrator = "";
+            config.Illustrator = "かんじ";
 
             return config;
         }

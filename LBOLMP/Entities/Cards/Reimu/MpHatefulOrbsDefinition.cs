@@ -38,7 +38,7 @@ namespace LBOLMP.Entities.Cards.Reimu
             config.RelativeCards = new List<string> { nameof(YinyangCard), nameof(ShuihuoCard), nameof(FengleiCard) };
             config.UpgradedRelativeCards = new List<string> { nameof(YinyangCard) + "+", nameof(ShuihuoCard), nameof(FengleiCard) };
 
-            config.Illustrator = "";
+            config.Illustrator = "riki6";
 
             return config;
         }
