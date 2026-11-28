@@ -33,6 +33,12 @@ namespace LBOLMP.Session.Battle
         /// </summary>
         public static bool OutOfFight => LocalDown || MpEventBattle.LocalSpectating;
 
+        /// <summary>
+        /// If true, this unit is the local player and is also defeated
+        /// </summary>
+        public static bool IsLocalDownedUnit(Unit unit) =>
+            LocalDown && unit != null && ReferenceEquals(unit, _hookedPlayer);
+
         public static void RegisterHandlers()
         {
             MpNet.On<PlayerDownMessage>(OnPlayerDown);
