@@ -37,10 +37,19 @@ namespace LBOLMP.Patches
                 return true;
             }
 
-            // The Enter press that is about to open the chat box should not confirm anything in the game as well.
-            return context.control is KeyControl key
-                   && (key.keyCode == Key.Enter || key.keyCode == Key.NumpadEnter)
-                   && MpChat.CanOpen;
+            if (!(context.control is KeyControl key))
+            {
+                return false;
+            }
+
+            // The Enter press that is about to open the chat box should not confirm anything in the game as well
+            if (key.keyCode == Key.Enter || key.keyCode == Key.NumpadEnter)
+            {
+                return MpChat.CanOpenWithEnter;
+            }
+
+            // Same for a "/" press that is about to open it.
+            return (key.keyCode == Key.Slash || key.keyCode == Key.NumpadDivide) && MpChat.CanOpen;
         }
     }
 }

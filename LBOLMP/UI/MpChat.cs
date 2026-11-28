@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using LBOLMP.Net;
 using LBOLMP.Session;
+using LBOLMP.Session.Battle;
 using LBOLMP.Session.Messages;
 using LBoL.ConfigData;
 using LBoL.Presentation;
@@ -15,8 +16,7 @@ using UnityEngine.EventSystems;
 namespace LBOLMP.UI
 {
     /// <summary>
-    /// Text chat. Enter opens the box, Enter sends, Escape closes it without sending.
-    /// A sent line pops up over the sender's character like an emote does, just for longer.
+    /// Text chat. "/" opens the box anywhere in a run, and so does Enter in combat. Enter sends, Escape closes it without sending.
     /// </summary>
     /// While the box is open, the game's own shortcuts are muted by <c>ChatInputBlockPatch</c>,
     /// so typing "e" does not end your turn.
@@ -97,6 +97,11 @@ namespace LBOLMP.UI
         /// <summary>
         /// Whether Enter would open the box right now. Also used to keep that Enter press away from the game.
         /// </summary>
+        public static bool CanOpenWithEnter => MpBattleSync.InBattle && CanOpen;
+
+        /// <summary>
+        /// Whether the box could open right now
+        /// </summary>
         public static bool CanOpen
         {
             get
@@ -136,11 +141,19 @@ namespace LBOLMP.UI
                 return;
             }
 
-            if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && CanOpen)
+            bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            if ((enter && CanOpenWithEnter) || (SlashPressed() && CanOpen))
             {
                 MpSafe.Run("MpChat.Open", Open);
             }
         }
+
+        /// <summary>
+        /// Checks the typed character rather than the key, because "/" sits on a different key
+        /// (or behind Shift) on a lot of keyboard layouts.
+        /// </summary>
+        private static bool SlashPressed() =>
+            Input.GetKeyDown(KeyCode.KeypadDivide) || Input.inputString.IndexOf('/') >= 0;
 
         private void OnDisable() => Close();
 
@@ -182,12 +195,23 @@ namespace LBOLMP.UI
 
         private void OnGUI()
         {
+            var e = Event.current;
+            if (e.type == EventType.Repaint)
+            {
+                MpSafe.Run("MpChat.DrawRecent", DrawRecent);
+            }
+
             if (!IsOpen)
             {
                 return;
             }
 
-            var e = Event.current;
+            // The key press that opened the box ("/" in particular) would otherwise be typed into it.
+            if (e.type == EventType.KeyDown && Time.frameCount == _openedFrame)
+            {
+                e.Use();
+            }
+
             if (e.type == EventType.KeyDown && Time.frameCount != _openedFrame)
             {
                 if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
@@ -244,6 +268,114 @@ namespace LBOLMP.UI
             _hintStyle = new GUIStyle(_fieldStyle);
             _hintStyle.normal.background = null;
             _hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
+
+            _recentStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 16,
+                wordWrap = true,
+                richText = false,
+                alignment = TextAnchor.UpperLeft,
+                padding = new RectOffset(0, 0, 1, 1)
+            };
+            _recentStyle.normal.textColor = Color.white;
+
+            _recentThoughtStyle = new GUIStyle(_recentStyle) { fontStyle = FontStyle.Italic };
+            _recentThoughtStyle.normal.textColor = new Color(1f, 1f, 1f, 0.75f);
+
+            _recentBackground = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+            _recentBackground.SetPixel(0, 0, new Color(0f, 0f, 0f, 0.55f));
+            _recentBackground.Apply();
+        }
+
+        //--
+        // recent chat messages
+        //--
+
+        /// <summary>How long the recent lines stay up after the newest one arrived.</summary>
+        private const float RecentSeconds = 8f;
+
+        /// <summary>The last part of <see cref="RecentSeconds"/>, spent fading out.</summary>
+        private const float RecentFadeSeconds = 1f;
+
+        private const int RecentLineCount = 5;
+        private const float RecentWidth = 480f;
+        private const float RecentPadding = 10f;
+        private const float RecentLeftMargin = 24f;
+
+        /// <summary>Gap between the bottom of the screen and the box.</summary>
+        private const float RecentBottomMargin = 160f;
+
+        private static float _lastLineTime = -1000f;
+
+        private GUIStyle _recentStyle;
+        private GUIStyle _recentThoughtStyle;
+        private Texture2D _recentBackground;
+
+        private void DrawRecent()
+        {
+            if (!MpSession.IsActive || !MpSession.IsInRun || MpBattleSync.InBattle || LogLines.Count == 0)
+            {
+                return;
+            }
+
+            // The scoreboard has the whole log already.
+            if (!IsOpen && Input.GetKey(MpPlugin.ScoreboardHotkey.Value))
+            {
+                return;
+            }
+
+            float alpha = 1f;
+            if (!IsOpen)
+            {
+                float left = RecentSeconds - (Time.unscaledTime - _lastLineTime);
+                if (left <= 0f)
+                {
+                    return;
+                }
+
+                alpha = Mathf.Clamp01(left / RecentFadeSeconds);
+            }
+
+            EnsureStyles();
+
+            float width = Mathf.Min(RecentWidth, Screen.width - RecentLeftMargin * 2f);
+            float textWidth = width - RecentPadding * 2f;
+
+            int first = Mathf.Max(0, LogLines.Count - RecentLineCount);
+            var contents = new List<GUIContent>();
+            var styles = new List<GUIStyle>();
+            var heights = new List<float>();
+            float total = 0f;
+
+            for (int i = first; i < LogLines.Count; i++)
+            {
+                var line = LogLines[i];
+                var content = new GUIContent(line.Name + ": " + line.Text);
+                var style = line.Thought ? _recentThoughtStyle : _recentStyle;
+                float height = style.CalcHeight(content, textWidth);
+
+                contents.Add(content);
+                styles.Add(style);
+                heights.Add(height);
+                total += height;
+            }
+
+            var box = new Rect(RecentLeftMargin, Screen.height - RecentBottomMargin - total - RecentPadding * 2f,
+                width, total + RecentPadding * 2f);
+
+            var oldColor = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+
+            GUI.DrawTexture(box, _recentBackground);
+
+            float y = box.y + RecentPadding;
+            for (int i = 0; i < contents.Count; i++)
+            {
+                GUI.Label(new Rect(box.x + RecentPadding, y, textWidth, heights[i]), contents[i], styles[i]);
+                y += heights[i];
+            }
+
+            GUI.color = oldColor;
         }
 
         private static void Send(string text)
@@ -261,7 +393,6 @@ namespace LBOLMP.UI
                 return;
             }
 
-            // Shown here directly, because the chat message is not echoed back to its sender.
             Show(GameDirector.Player, text, thought);
             Record(MpNet.LocalPlayerId, text, thought);
             MpNet.Send(new ChatMessage { Text = text, Thought = thought });
@@ -296,6 +427,7 @@ namespace LBOLMP.UI
                 LogLines.RemoveAt(0);
             }
             LogRevision++;
+            _lastLineTime = Time.unscaledTime;
         }
 
         /// <summary>Typed text, made safe to put into a TextMeshPro label as-is rather than as rich text tags.</summary>
@@ -304,6 +436,12 @@ namespace LBOLMP.UI
 
         private static void Show(UnitView view, string text, bool thought)
         {
+            if (!MpBattleSync.InBattle)
+            {
+                AudioManager.PlaySfx(MessageSfx, SfxVolume);
+                return;
+            }
+
             if (view == null)
             {
                 return;
