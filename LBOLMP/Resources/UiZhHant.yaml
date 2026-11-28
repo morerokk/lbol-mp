@@ -126,6 +126,9 @@ EmoteNice: "漂亮！"
 EmoteNegative: "……"
 EmoteHurryUp: "快點吧……"
 
+# ---- chat
+ChatPrompt: "（按 Enter 傳送，按 Esc 取消）"
+
 # ---- map voting
 MapWaitingForOne: "等待 {0} 選擇節點"
 MapWaitingForMany: "等待 {0}"
