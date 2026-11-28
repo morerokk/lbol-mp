@@ -41,8 +41,6 @@ namespace LBOLMP.Entities.Cards.Marisa
             config.UpgradedValue1 = 5;
             // The mana tooltip and cost for generated cards
             config.Mana = ManaGroup.Empty;
-            config.Keywords = Keyword.Exile;
-            config.UpgradedKeywords = Keyword.Exile;
 
             config.RelativeKeyword = Keyword.Ethereal | Keyword.TempMorph;
             config.UpgradedRelativeKeyword = Keyword.Ethereal | Keyword.TempMorph;

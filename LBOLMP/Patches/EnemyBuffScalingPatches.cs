@@ -289,6 +289,48 @@ namespace LBOLMP.Patches
     }
 
     /// <summary>
+    /// In 3+ player games on Lunatic, Sanae's "I'm very curious!" status is reduced to 1 instead of 2.
+    /// </summary>
+    [HarmonyPatch(typeof(ApplyStatusEffectAction), "MainPhase")]
+    public static class SanaeCuriosityScalingPatch
+    {
+        private const int MinParticipatingPlayersForReduction = 3;
+
+        [HarmonyPrefix]
+        private static void Prefix(ApplyStatusEffectAction __instance)
+        {
+            MpSafe.Run("SanaeCuriosityScalingPatch", () =>
+            {
+                if (MpEnemyScaling.ExtraFighters + 1 < MinParticipatingPlayersForReduction)
+                {
+                    return;
+                }
+
+                var args = __instance.Args;
+                var effect = args?.Effect;
+                if (!(effect is Curiosity) || !(args.Unit is EnemyUnit) || !effect.HasLevel
+                    || MpPrivateEnemies.IsPrivate(args.Unit))
+                {
+                    return;
+                }
+
+                if (MpBattleSync.IsInjected(__instance))
+                {
+                    return;
+                }
+
+                if (effect.Level <= 1)
+                {
+                    return;
+                }
+
+                effect.SetInitLevel(1);
+                args.Level = 1;
+            });
+        }
+    }
+
+    /// <summary>
     /// Prevent Tenshi's peach from healing her more than the usual.
     /// </summary>
     [HarmonyPatch(typeof(FlatPeach), "OnDamageReceived")]
