@@ -108,7 +108,7 @@ namespace LBOLMP.Net
 
         public int[] IntArray()
         {
-            int count = Int();
+            int count = Count();
             var result = new int[count];
             for (int i = 0; i < count; i++)
             {
@@ -119,7 +119,7 @@ namespace LBOLMP.Net
 
         public string[] StringArray()
         {
-            int count = Int();
+            int count = Count();
             var result = new string[count];
             for (int i = 0; i < count; i++)
             {
@@ -130,10 +130,22 @@ namespace LBOLMP.Net
 
         public byte[] Bytes()
         {
-            int count = Int();
+            int count = Count();
             return _reader.ReadBytes(count);
         }
 
         public bool AtEnd => _stream.Position >= _stream.Length;
+
+        internal int Count()
+        {
+            int count = Int();
+            if (count < 0 || count > _stream.Length - _stream.Position)
+            {
+                // Don't allocate literal gigabytes of data for an invalid/malformed message
+                throw new InvalidDataException($"Collection length {count} is not plausible for this message");
+            }
+
+            return count;
+        }
     }
 }

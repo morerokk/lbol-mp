@@ -82,6 +82,14 @@ public sealed class MyCard : Card, IMpPartnerTargeted
 }
 ```
 
+The fields of the payload must be one of the following (readonly is ignored):
+- `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `string`, or Enums
+- Arrays, `List<T>`, or `Dictionary<TKey, TValue>` containing any of the above. Nesting is allowed. Dictionary keys *must* be scalar values (so any of the above items).
+
+You cannot send complex objects like Cards or Units. Instead, send a card's `Id` and use `Library.TryCreateCard` to recreate the card on the other side. When sending `null` for a string or a collection, the other side receives it as an empty string or empty collection instead.
+
+If you need more complex serialization logic, override both `Write(NetWriter)` and `Read(NetReader)` on your payload and do it by hand. You are free to serialize data however you want that way.
+
 Examples:
 - [Yin-Yang Distribution](https://github.com/morerokk/lbol-mp/blob/master/LBOLMP/Entities/Cards/Reimu/MpYinYangDistributionDefinition.cs): adds a Yin-Yang Orb to each player's hand.
 - [Time Dilation](https://github.com/morerokk/lbol-mp/blob/master/LBOLMP/Entities/Cards/Sakuya/MpTimeDilationDefinition.cs): chooses 1 other player, who then gets an extra turn. The player that plays the card ends their own turn, too.

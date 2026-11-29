@@ -26,8 +26,9 @@ namespace LBOLMP.Net
     }
 
     /// <summary>
-    /// The body of a multiplayer effect. Declare public fields and they are serialized for you.
-    /// Override Write/Read only if you want the bytes yourself.
+    /// The body of a multiplayer effect. Simply declare public fields and they are serialized for you.
+    /// Primitives, strings, enums, and arrays/Lists/Dictionaries of those (nested also works).
+    /// Override both Write and Read if you want the bytes yourself to roll your own serialization logic.
     /// </summary>
     public abstract class MpEffectPayload
     {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -39,15 +40,30 @@ namespace LBOLMP.Net
         /// </summary>
         internal static void Validate(Type payloadType)
         {
+            // Skip validation for custom serialization
+            if (Overrides(payloadType, nameof(MpEffectPayload.Write), typeof(NetWriter))
+                && Overrides(payloadType, nameof(MpEffectPayload.Read), typeof(NetReader)))
+            {
+                return;
+            }
+
             foreach (var field in FieldsOf(payloadType))
             {
                 if (!IsSupported(field.FieldType))
                 {
                     throw new InvalidOperationException(
                         $"{payloadType.FullName}.{field.Name}: {field.FieldType.Name} cannot be sent over the network. " +
-                        "Use a primitive, string, enum, or a list of ints or strings, or override Write/Read yourself.");
+                        "Use a primitive, string, enum, or an array, List or Dictionary of those (dictionary keys must " +
+                        "be a primitive, string or enum), or override both Write and Read yourself.");
                 }
             }
+        }
+
+        private static bool Overrides(Type payloadType, string method, Type parameter)
+        {
+            var found = payloadType.GetMethod(
+                method, BindingFlags.Public | BindingFlags.Instance, null, new[] { parameter }, null);
+            return found != null && found.DeclaringType != typeof(MpEffectPayload);
         }
 
         private static FieldInfo[] FieldsOf(Type type)
@@ -67,20 +83,44 @@ namespace LBOLMP.Net
             return fields;
         }
 
+        private static bool IsScalar(Type type) =>
+            type.IsEnum
+            || type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte)
+            || type == typeof(short) || type == typeof(ushort)
+            || type == typeof(int) || type == typeof(uint)
+            || type == typeof(long) || type == typeof(ulong)
+            || type == typeof(float) || type == typeof(string);
+
+        /// <summary>
+        /// Scalars, plus single-dimension arrays, <see cref="List{T}"/> and <see cref="Dictionary{TKey,TValue}"/>
+        /// of anything supported (nesting is fine). Dictionary keys have to be scalars.
+        /// </summary>
         private static bool IsSupported(Type type)
         {
-            if (type.IsEnum)
+            if (IsScalar(type))
             {
                 return true;
             }
 
-            return type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte)
-                   || type == typeof(short) || type == typeof(ushort)
-                   || type == typeof(int) || type == typeof(uint)
-                   || type == typeof(long) || type == typeof(ulong)
-                   || type == typeof(float) || type == typeof(string)
-                   || type == typeof(byte[]) || type == typeof(int[]) || type == typeof(string[])
-                   || type == typeof(List<int>) || type == typeof(List<string>);
+            if (type.IsArray)
+            {
+                return type.GetArrayRank() == 1 && IsSupported(type.GetElementType());
+            }
+
+            if (!type.IsGenericType)
+            {
+                return false;
+            }
+
+            var definition = type.GetGenericTypeDefinition();
+            var args = type.GetGenericArguments();
+
+            if (definition == typeof(List<>))
+            {
+                return IsSupported(args[0]);
+            }
+
+            return definition == typeof(Dictionary<,>) && IsScalar(args[0]) && IsSupported(args[1]);
         }
 
         private static void WriteValue(Type type, object value, NetWriter w)
@@ -108,7 +148,52 @@ namespace LBOLMP.Net
             if (type == typeof(List<int>)) { w.IntList((List<int>)value); return; }
             if (type == typeof(List<string>)) { w.StringList((List<string>)value); return; }
 
+            if (type.IsArray)
+            {
+                WriteItems(type.GetElementType(), (IList)value, w);
+                return;
+            }
+
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+            {
+                WriteItems(type.GetGenericArguments()[0], (IList)value, w);
+                return;
+            }
+
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+            {
+                var args = type.GetGenericArguments();
+                var dictionary = (IDictionary)value;
+                w.Int(dictionary?.Count ?? 0);
+                if (dictionary == null)
+                {
+                    return;
+                }
+
+                foreach (DictionaryEntry entry in dictionary)
+                {
+                    WriteValue(args[0], entry.Key, w);
+                    WriteValue(args[1], entry.Value, w);
+                }
+
+                return;
+            }
+
             throw new InvalidOperationException($"Cannot send a {type.Name} in an MP effect payload");
+        }
+
+        private static void WriteItems(Type itemType, IList items, NetWriter w)
+        {
+            w.Int(items?.Count ?? 0);
+            if (items == null)
+            {
+                return;
+            }
+
+            foreach (var item in items)
+            {
+                WriteValue(itemType, item, w);
+            }
         }
 
         private static object ReadValue(Type type, NetReader r)
@@ -134,6 +219,46 @@ namespace LBOLMP.Net
             if (type == typeof(string[])) { return r.StringArray(); }
             if (type == typeof(List<int>)) { return new List<int>(r.IntArray()); }
             if (type == typeof(List<string>)) { return new List<string>(r.StringArray()); }
+
+            if (type.IsArray)
+            {
+                var itemType = type.GetElementType();
+                int count = r.Count();
+                var array = Array.CreateInstance(itemType, count);
+                for (int i = 0; i < count; i++)
+                {
+                    array.SetValue(ReadValue(itemType, r), i);
+                }
+
+                return array;
+            }
+
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+            {
+                var itemType = type.GetGenericArguments()[0];
+                int count = r.Count();
+                var list = (IList)Activator.CreateInstance(type, count);
+                for (int i = 0; i < count; i++)
+                {
+                    list.Add(ReadValue(itemType, r));
+                }
+
+                return list;
+            }
+
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+            {
+                var args = type.GetGenericArguments();
+                int count = r.Count();
+                var dictionary = (IDictionary)Activator.CreateInstance(type, count);
+                for (int i = 0; i < count; i++)
+                {
+                    var key = ReadValue(args[0], r);
+                    dictionary[key] = ReadValue(args[1], r);
+                }
+
+                return dictionary;
+            }
 
             throw new InvalidOperationException($"Cannot read a {type.Name} from an MP effect payload");
         }
